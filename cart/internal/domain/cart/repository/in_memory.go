@@ -1,23 +1,37 @@
 package repository
 
-import "sync"
+import (
+	product_service "route256/cart/internal/domain/products/service"
+	"sync"
+)
+
+type Product struct {
+	ProductInfo *product_service.GetProductResponse
+	Count       uint32
+}
 
 type Store struct {
 	mx   sync.RWMutex
-	data map[int64]map[int64]uint32 // user -> sku -> count
+	data map[int64]map[int64]*Product // user -> sku -> count
 }
 
 func NewInMemoryStore() *Store {
-	return &Store{data: make(map[int64]map[int64]uint32)}
+	return &Store{data: make(map[int64]map[int64]*Product)}
 }
 
-func (s *Store) Add(userID, skuID int64, count uint32) {
+func (s *Store) Add(userID, skuID int64, count uint32, product *product_service.GetProductResponse) {
 	s.mx.Lock()
 	defer s.mx.Unlock()
 	if s.data[userID] == nil {
-		s.data[userID] = make(map[int64]uint32)
+		s.data[userID] = make(map[int64]*Product)
 	}
-	s.data[userID][skuID] += count
+	_, ok := s.data[userID][skuID]
+	if !ok {
+		s.data[userID][skuID] = &Product{ProductInfo: product, Count: count}
+		return
+	}
+	s.data[userID][skuID].Count += count
+
 }
 
 func (s *Store) Delete(userID, skuID int64) {
@@ -29,16 +43,11 @@ func (s *Store) Delete(userID, skuID int64) {
 	delete(s.data[userID], skuID)
 }
 
-// ВАЖНО: именно такая сигнатура
-func (s *Store) Items(userID int64) map[int64]uint32 {
+func (s *Store) Items(userID int64) map[int64]*Product {
 	s.mx.RLock()
 	defer s.mx.RUnlock()
-
-	out := make(map[int64]uint32)
-	if m := s.data[userID]; m != nil {
-		for sku, cnt := range m {
-			out[sku] = cnt
-		}
+	if _, ok := s.data[userID]; !ok {
+		return nil
 	}
-	return out
+	return s.data[userID]
 }
